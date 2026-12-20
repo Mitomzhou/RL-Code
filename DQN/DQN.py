@@ -150,7 +150,7 @@ def train():
     loss_fn = torch.nn.MSELoss()
 
     #共更新N轮数据
-    for epoch in range(200):
+    for epoch in range(1000):
         pool.update()
 
         #每次更新数据后,训练N次

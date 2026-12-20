@@ -1,9 +1,15 @@
 import gymnasium as gym
 import torch
-import random
 from IPython import display
 import random
 
+'''
+Q(state,action) = state下最优action分数 + 误差
+为了限制误差的范围,可以对它去均值,相当于去基线
+Q(state,action) = state下最优action分数 + 误差 - mean(误差)
+这么理解起来有点蛋疼,所以我这么理解
+Q(state,action) = state分数 + action分数 - mean(action分数)
+'''
 
 #定义环境
 class MyWrapper(gym.Wrapper):
@@ -65,26 +71,41 @@ env = MyWrapper()
 env.reset()
 
 
-#定义模型,评估状态下每个动作的价值
-model = torch.nn.Sequential(
-    torch.nn.Linear(4, 64),
-    torch.nn.ReLU(),
-    torch.nn.Linear(64, 64),
-    torch.nn.ReLU(),
-    torch.nn.Linear(64, 2),
-)
+class Model(torch.nn.Module):
 
-#延迟更新的模型,用于计算target
-model_delay = torch.nn.Sequential(
-    torch.nn.Linear(4, 64),
-    torch.nn.ReLU(),
-    torch.nn.Linear(64, 64),
-    torch.nn.ReLU(),
-    torch.nn.Linear(64, 2),
-)
+    def __init__(self):
+        super().__init__()
+
+        self.fc = torch.nn.Sequential(
+            torch.nn.Linear(4, 64),
+            torch.nn.ReLU(),
+            torch.nn.Linear(64, 64),
+            torch.nn.ReLU(),
+        )
+
+        self.fc_action = torch.nn.Linear(64, 2)
+        self.fc_state = torch.nn.Linear(64, 1)
+
+    def forward(self, state):
+        state = self.fc(state)
+
+        #评估state的价值
+        value_state = self.fc_state(state)
+
+        #每个state下每个action的价值
+        value_action = self.fc_action(state)
+
+        #综合以上两者计算最终的价值,action去均值是为了数值稳定
+        return value_state + value_action - value_action.mean(dim=-1, keepdim=True)
+
+
+model = Model()
+model_delay = Model()
 
 #复制参数
 model_delay.load_state_dict(model.state_dict())
+
+#复制参数
 
 #玩一局游戏并记录数据
 def play(show=False):
@@ -167,7 +188,7 @@ def train():
     loss_fn = torch.nn.MSELoss()
 
     #共更新N轮数据
-    for epoch in range(200):
+    for epoch in range(1000):
         pool.update()
 
         #每次更新数据后,训练N次
